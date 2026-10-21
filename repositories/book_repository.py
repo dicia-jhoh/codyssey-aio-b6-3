@@ -64,7 +64,8 @@ class BookRepository:
 
         따로 하면 확인한 직후 누가 빌려도 지워지고, 그 대여 기록까지 CASCADE 로 사라진다.
         한 문장이면 DB 가 그 사이에 끼어들 틈을 주지 않는다. 대여 기록 삭제는 외래키
-        ondelete="CASCADE"(models/loan.py)가 한다. 지웠으면 True.
+        ondelete="CASCADE"(models/loan.py)가 한다. 지웠으면 True, 못 지웠으면 False —
+        못 지운 까닭(대여중 / 그사이 누가 먼저 지움)은 부르는 쪽이 get() 으로 다시 가른다.
         """
         stmt = delete(Book).where(Book.id == book_id, ~_active_exists())
         deleted = self.db.execute(stmt).rowcount

@@ -115,6 +115,12 @@ class OcrSecurityTest(unittest.TestCase):
                      headers={"Origin": "null"})
         self.assertEqual(res.status, 403)
 
+    def test_other_scheme_same_host_is_refused(self):
+        # OCR 2회차: 예전엔 호스트·포트만 비교해 https 출처가 http 앱에 통과했다
+        res = server.client().post("/login", {"username": "demo", "password": "demo1234"},
+                                   headers={"Origin": server.base.replace("http://", "https://")})
+        self.assertEqual(res.status, 403)
+
     def test_same_origin_post_still_works(self):
         c = server.client()
         res = c.post("/login", {"username": "demo", "password": "demo1234"},

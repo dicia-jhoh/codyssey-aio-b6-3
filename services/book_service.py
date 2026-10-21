@@ -45,6 +45,8 @@ class BookService:
         # 삭제 정책(models/book.py): 반납된 기록은 같이 지우지만, 지금 누가 갖고 있는 책은
         # 지우면 돌려받을 근거가 사라지므로 막는다. 확인과 삭제는 저장소가 한 문장으로 한다.
         if not self.books.delete_if_not_on_loan(book_id):
+            if self.books.get(book_id) is None:  # 확인 직후 다른 요청이 먼저 지웠다
+                raise NotFoundError(f"{book_id}번 책을 찾을 수 없습니다.")
             raise BusinessRuleError(
                 f"「{title}」은(는) 대여중이라 삭제할 수 없습니다. 반납된 뒤에 삭제하세요."
             )

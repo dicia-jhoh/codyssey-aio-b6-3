@@ -28,7 +28,7 @@ from repositories.loan_repository import ActiveLoanExistsError, LoanLimitError, 
 from repositories.member_repository import MemberRepository, UsernameTakenError
 from services.auth_service import AuthService
 from services.book_service import BookService
-from services.errors import FormError
+from services.errors import FormError, NotFoundError
 from services.member_service import MemberService
 
 
@@ -140,6 +140,19 @@ class OcrFindingTest(_DbCase):
         self.db.commit()
         self.assertFalse(BookRepository(self.db).delete_if_not_on_loan(self.book.id))
         self.assertEqual(self.db.query(Loan).count(), 1)  # 대여중 기록이 살아 있다
+
+    def test_book_deleted_by_someone_else_is_404_not_on_loan(self):
+        # OCR 2회차: 확인 직후 다른 요청이 먼저 지우면 "대여중이라 못 지움"(409)으로 잘못 답했다
+        engine = self.engine
+
+        class _RaceRepo(BookRepository):
+            def delete_if_not_on_loan(self, book_id):
+                with Session(engine) as other:
+                    BookRepository(other).delete_if_not_on_loan(book_id)
+                return super().delete_if_not_on_loan(book_id)
+
+        with self.assertRaises(NotFoundError):
+            BookService(_RaceRepo(self.db)).delete_book(self.book.id)
 
     def test_duplicate_username_insert_becomes_form_error(self):
         repo = MemberRepository(self.db)
