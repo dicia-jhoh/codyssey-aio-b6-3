@@ -1,5 +1,8 @@
 """도서 저장소 — 검색·상태 필터는 SQL 조건을 그때그때 붙이는 동적 쿼리로 만든다."""
 
+# 클래스 안에 list() 메서드가 있어 3.13 이하에서는 list[int] 주석이 그 메서드를 가리킨다 — 주석을 문자열로 미뤄 피한다
+from __future__ import annotations
+
 from sqlalchemy import delete, exists, or_, select
 from sqlalchemy.orm import Session, selectinload
 

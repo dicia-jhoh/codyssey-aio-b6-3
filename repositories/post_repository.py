@@ -1,5 +1,8 @@
 """게시글 저장소 — B6-2 와 같고, 작성자가 회원 번호(author_id)로 바뀌었다."""
 
+# 클래스 안에 list() 메서드가 있어 3.13 이하에서는 list[int] 주석이 그 메서드를 가리킨다 — 주석을 문자열로 미뤄 피한다
+from __future__ import annotations
+
 from datetime import datetime
 
 from sqlalchemy import or_, select
