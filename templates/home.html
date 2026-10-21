@@ -1,24 +1,22 @@
 {% extends "base.html" %}
 {% block content %}
 <section class="card">
-  <h1>📋 동네 게시판</h1>
-  <p>동네 소식을 글로 남기는 게시판입니다. 글을 쓰고, 목록과 상세를 보고, 고치고, 지울 수 있습니다.</p>
-  <div class="row">
-    <a class="btn" href="/posts">글 목록 보기</a>
-    <a class="btn primary" href="/posts/new">새 글 쓰기</a>
+  <h1>📚 동아리 책장</h1>
+  <p>동아리 회원끼리 책을 빌리고 돌려주는 서비스입니다. 누가 어떤 책을 갖고 있는지, 언제 돌려줬는지 한눈에 보입니다.</p>
+  {% if current_user %}
+  <p><b>{{ current_user.name }}</b>님 환영합니다. 아래 메뉴로 바로 들어가세요.</p>
+  <div class="grid">
+    <a class="tile" href="/app">🏠 <b>내 책장</b><br><span class="muted">내가 빌린 책</span></a>
+    <a class="tile" href="/app/books">📖 <b>도서 목록</b><br><span class="muted">빌리기·검색</span></a>
+    <a class="tile" href="/app/posts">📝 <b>게시판</b><br><span class="muted">공지·후기</span></a>
+    <a class="tile" href="/app/me">👤 <b>내 정보</b><br><span class="muted">대여 기록·내 글</span></a>
   </div>
-</section>
-<section class="card">
-  <h2>최근 글</h2>
-  {% if recent %}
-  <ul class="posts">
-    {% for post in recent %}
-    <li><span>{{ post.title }} <span class="muted">· {{ post.author }}</span></span>
-        <a href="/posts/{{ post.id }}">상세보기</a></li>
-    {% endfor %}
-  </ul>
   {% else %}
-  <p class="muted">아직 글이 없습니다. 첫 글을 써 보세요.</p>
+  <p class="muted">🔒 도서 대여·게시판은 회원만 쓸 수 있습니다. 먼저 로그인하세요.</p>
+  <div class="row">
+    <a class="btn primary" href="/login">로그인</a>
+    <a class="btn" href="/signup">회원가입</a>
+  </div>
   {% endif %}
 </section>
 {% endblock %}

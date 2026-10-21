@@ -1,16 +1,13 @@
-"""홈 화면 — GET /"""
+"""홈 화면 — GET / (공개). 로그인 여부에 따라 보이는 버튼이 다르다(templates/home.html)."""
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 
-from services.post_service import PostService, get_post_service
 from templating import templates
 
 router = APIRouter(tags=["home"])
 
 
 @router.get("/", response_class=HTMLResponse)
-def home(request: Request, service: PostService = Depends(get_post_service)):
-    return templates.TemplateResponse(
-        request, "home.html", {"recent": service.recent_posts(limit=3)}
-    )
+def home(request: Request):
+    return templates.TemplateResponse(request, "home.html", {})

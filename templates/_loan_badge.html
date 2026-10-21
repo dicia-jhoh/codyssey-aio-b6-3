@@ -1,0 +1,3 @@
+{# 대여 상태 배지 — loan 은 LoanOut #}
+{% if loan.is_active %}<span class="badge busy">대여중</span>{% if loan.is_overdue %} <span class="badge late">연체</span>{% endif %}
+{% else %}<span class="badge done">반납완료</span>{% endif %}

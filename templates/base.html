@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}동네 게시판{% endblock %}</title>
+  <title>{% block title %}동아리 책장{% endblock %}</title>
   <style>
     :root { --ink:#222; --muted:#6a6a6a; --line:#e4e4e4; --accent:#ff385c; --bg:#fafafa; }
     * { box-sizing: border-box; }
@@ -37,17 +37,42 @@
     dt { color:var(--muted); }
     .content { white-space:pre-wrap; line-height:1.6; }
     form.inline { display:inline; }
+    .who { margin-left:auto; display:flex; align-items:center; gap:10px; font-size:.95rem; }
+    .badge { display:inline-block; padding:2px 9px; border-radius:999px; font-size:.8rem; font-weight:600; }
+    .badge.ok { background:#e8f5e9; color:#2e7d32; }
+    .badge.busy { background:#fff3e0; color:#e65100; }
+    .badge.done { background:#eceff1; color:#455a64; }
+    .badge.late { background:#ffebee; color:#c62828; }
+    table { width:100%; border-collapse:collapse; }
+    th, td { text-align:left; padding:9px 6px; border-bottom:1px solid var(--line); font-size:.95rem; }
+    th { color:var(--muted); font-weight:600; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:12px; }
+    .tile { display:block; padding:16px; border:1px solid var(--line); border-radius:10px; text-decoration:none;
+            color:var(--ink); background:#fff; }
+    .tile:hover { border-color:var(--accent); }
+    .locked { color:var(--muted); }
   </style>
 </head>
 <body>
   <header>
     <div class="wrap">
-      <a class="brand" href="/">📋 동네 게시판</a>
-      <nav><a href="/posts">글 목록</a><a href="/posts/new">새 글 쓰기</a></nav>
+      <a class="brand" href="/">📚 동아리 책장</a>
+      {% if current_user %}
+      <nav><a href="/app">내 책장</a><a href="/app/books">도서</a><a href="/app/posts">게시판</a><a href="/app/me">내 정보</a></nav>
+      <div class="who">
+        <span><b>{{ current_user.name }}</b>님 환영합니다</span>
+        <form class="inline" method="post" action="/logout"><button class="btn" type="submit">로그아웃</button></form>
+      </div>
+      {% else %}
+      <div class="who">
+        <a class="btn" href="/signup">회원가입</a>
+        <a class="btn primary" href="/login">로그인</a>
+      </div>
+      {% endif %}
     </div>
   </header>
   <main class="wrap">
-    {% if notice %}<p class="notice" role="status">✅ {{ notice }}</p>{% endif %}
+    {% if flash %}<p class="notice" role="status">✅ {{ flash }}</p>{% endif %}
     {% block content %}{% endblock %}
   </main>
 </body>

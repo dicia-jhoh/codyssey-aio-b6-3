@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% set m = detail.member %}
+{% block title %}{{ m.name }} · 동아리 책장{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>👤 {{ m.name }}{% if m.id == me.id %} <span class="muted">(나)</span>{% endif %}</h1>
+  <dl>
+    <dt>아이디</dt><dd><code>{{ m.username }}</code></dd>
+    <dt>대여 기록</dt><dd>{{ detail.loans|length }}건 (대여중 {{ detail.loans|selectattr('is_active')|list|length }}건)</dd>
+    <dt>쓴 글</dt><dd>{{ detail.posts|length }}개</dd>
+  </dl>
+</section>
+<section class="card">
+  <h2>대여 기록</h2>
+  {% if detail.loans %}
+  <table>
+    <tr><th>책</th><th>빌린 일시</th><th>반납 일시</th><th>상태</th><th></th></tr>
+    {% for loan in detail.loans %}
+    <tr>
+      <td><a href="/app/books/{{ loan.book_id }}">{{ loan.book_title }}</a></td>
+      <td>{{ loan.borrowed_at.strftime('%Y-%m-%d %H:%M') }}</td>
+      <td>{{ loan.returned_at.strftime('%Y-%m-%d %H:%M') if loan.returned_at else '—' }}</td>
+      <td>{% include "_loan_badge.html" %}</td>
+      <td>{% if loan.is_active and m.id == me.id %}<form class="inline" method="post" action="/app/loans/{{ loan.id }}/return"><button class="btn" type="submit">반납</button></form>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted">대여 기록이 없습니다.</p>{% endif %}
+</section>
+<section class="card">
+  <h2>쓴 글</h2>
+  {% if detail.posts %}
+  <ul class="posts">
+    {% for post in detail.posts %}
+    <li><span>{{ post.title }} <span class="muted">· {{ post.created_at.strftime('%Y-%m-%d') }}</span></span><a href="/app/posts/{{ post.id }}">상세보기</a></li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="muted">쓴 글이 없습니다.</p>{% endif %}
+</section>
+{% endblock %}

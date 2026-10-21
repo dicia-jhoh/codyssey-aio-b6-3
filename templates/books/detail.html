@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% set book = detail.book %}
+{% block title %}{{ book.title }} · 동아리 책장{% endblock %}
+{% block content %}
+<article class="card">
+  <h1>📘 {{ book.title }}</h1>
+  <dl>
+    <dt>번호</dt><dd>{{ book.id }}</dd>
+    <dt>저자</dt><dd>{{ book.author }}</dd>
+    <dt>지금 상태</dt>
+    <dd>{% if book.available %}<span class="badge ok">대여 가능</span>
+        {% else %}{% set loan = book.active_loan %}{% include "_loan_badge.html" %}
+        — <a href="/app/members/{{ loan.member_id }}">{{ loan.member_name }}</a>님이 빌림 (기한 {{ loan.due_at.strftime('%Y-%m-%d') }}){% endif %}</dd>
+  </dl>
+  <div class="row">
+    {% if book.available %}
+      <form class="inline" method="post" action="/app/books/{{ book.id }}/borrow"><button class="btn primary" type="submit">📥 빌리기</button></form>
+    {% elif book.active_loan.member_id == member.id %}
+      <form class="inline" method="post" action="/app/loans/{{ book.active_loan.id }}/return"><button class="btn primary" type="submit">📤 반납하기</button></form>
+    {% else %}
+      <span class="locked">다른 회원이 빌려 간 책이라 지금은 빌릴 수 없습니다.</span>
+    {% endif %}
+    <form class="inline" method="post" action="/app/books/{{ book.id }}/delete"
+          onsubmit="return confirm('이 책을 책장에서 뺄까요? 대여 이력도 함께 지워집니다.');">
+      <button class="btn danger" type="submit">🗑️ 책 삭제</button>
+    </form>
+    <a href="/app/books">← 목록으로</a>
+  </div>
+</article>
+<section class="card">
+  <h2>대여 이력 ({{ detail.history|length }}건)</h2>
+  {% if detail.history %}
+  <table>
+    <tr><th>회원</th><th>빌린 일시</th><th>반납 기한</th><th>반납 일시</th><th>상태</th></tr>
+    {% for loan in detail.history %}
+    <tr>
+      <td><a href="/app/members/{{ loan.member_id }}">{{ loan.member_name }}</a></td>
+      <td>{{ loan.borrowed_at.strftime('%Y-%m-%d %H:%M') }}</td>
+      <td>{{ loan.due_at.strftime('%Y-%m-%d') }}</td>
+      <td>{{ loan.returned_at.strftime('%Y-%m-%d %H:%M') if loan.returned_at else '—' }}</td>
+      <td>{% include "_loan_badge.html" %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted">아직 아무도 빌리지 않았습니다.</p>{% endif %}
+</section>
+{% endblock %}

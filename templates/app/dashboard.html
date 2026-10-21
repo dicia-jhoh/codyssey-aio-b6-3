@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}내 책장 · 동아리 책장{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>🏠 {{ member.name }}님 환영합니다</h1>
+  <p class="muted">아이디 <code>{{ member.username }}</code> · 동시에 {{ max_active }}권까지, 14일 동안 빌릴 수 있습니다.</p>
+  <div class="grid">
+    <a class="tile" href="/app/books">📖 <b>도서 목록</b><br><span class="muted">빌리기·검색</span></a>
+    <a class="tile" href="/app/books/new">➕ <b>책 등록</b><br><span class="muted">책장에 꽂기</span></a>
+    <a class="tile" href="/app/posts">📝 <b>게시판</b><br><span class="muted">공지·후기</span></a>
+    <a class="tile" href="/app/members/{{ member.id }}">👤 <b>내 정보</b><br><span class="muted">대여 기록·내 글</span></a>
+  </div>
+</section>
+<section class="card">
+  <h2>지금 내가 빌린 책 ({{ my_loans|length }}/{{ max_active }})</h2>
+  {% if my_loans %}
+  <table>
+    <tr><th>책</th><th>빌린 날</th><th>반납 기한</th><th>상태</th><th></th></tr>
+    {% for loan in my_loans %}
+    <tr>
+      <td><a href="/app/books/{{ loan.book_id }}">{{ loan.book_title }}</a></td>
+      <td>{{ loan.borrowed_at.strftime('%Y-%m-%d') }}</td>
+      <td>{{ loan.due_at.strftime('%Y-%m-%d') }}</td>
+      <td>{% include "_loan_badge.html" %}</td>
+      <td><form class="inline" method="post" action="/app/loans/{{ loan.id }}/return"><button class="btn" type="submit">반납</button></form></td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="muted">빌린 책이 없습니다. <a href="/app/books?status=available">대여 가능한 책 보기</a></p>
+  {% endif %}
+</section>
+<section class="card">
+  <h2>게시판 최근 글</h2>
+  {% if recent_posts %}
+  <ul class="posts">
+    {% for post in recent_posts %}
+    <li><span>{{ post.title }} <span class="muted">· {{ post.author_name }}</span></span><a href="/app/posts/{{ post.id }}">상세보기</a></li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="muted">아직 글이 없습니다.</p>{% endif %}
+</section>
+{% endblock %}

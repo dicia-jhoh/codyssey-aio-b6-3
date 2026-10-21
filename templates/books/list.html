@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}도서 목록 · 동아리 책장{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>📖 도서 목록</h1>
+  <form method="get" action="/app/books" class="row" role="search">
+    <input type="search" name="q" value="{{ q }}" placeholder="제목·저자 검색" aria-label="검색어" style="flex:1">
+    <select name="status" aria-label="상태" style="padding:8px; border-radius:8px; border:1px solid #cfcfcf; font:inherit;">
+      <option value="" {% if not status %}selected{% endif %}>전체</option>
+      {% for key, label in filters.items() %}<option value="{{ key }}" {% if status == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <button class="btn" type="submit">검색</button>
+    {% if q or status %}<a href="/app/books">조건 지우기</a>{% endif %}
+  </form>
+  {% if q or status %}<p class="muted">검색 결과 {{ books|length }}권</p>{% endif %}
+  {% if books %}
+  <table>
+    <tr><th>제목</th><th>저자</th><th>상태</th><th></th></tr>
+    {% for book in books %}
+    <tr>
+      <td><a href="/app/books/{{ book.id }}">{{ book.title }}</a></td>
+      <td>{{ book.author }}</td>
+      <td>{% if book.available %}<span class="badge ok">대여 가능</span>
+          {% else %}{% set loan = book.active_loan %}{% include "_loan_badge.html" %} <span class="muted">· {{ loan.member_name }}</span>{% endif %}</td>
+      <td>{% if book.available %}<form class="inline" method="post" action="/app/books/{{ book.id }}/borrow"><button class="btn primary" type="submit">빌리기</button></form>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="muted">조건에 맞는 책이 없습니다.</p>
+  {% endif %}
+  <p class="row" style="margin-top:18px"><a class="btn" href="/app/books/new">➕ 책 등록</a></p>
+</section>
+{% endblock %}
