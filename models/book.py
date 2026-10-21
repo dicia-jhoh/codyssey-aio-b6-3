@@ -26,7 +26,8 @@ class Book(Base):
     # [삭제 정책: 책 → 대여 기록 = 함께 지운다(all, delete-orphan)]
     # 책장에서 뺀(폐기한) 책의 대여 기록은 더 이상 찾을 책이 없으니 남겨 둘 이유가 없다.
     # 단, 지금 누가 빌려 간 책(대여중)을 지우면 "그 책을 돌려받아야 한다"는 사실까지 사라지므로
-    # 그 경우는 서비스(BookService.delete_book)가 먼저 막는다 — 반납된 책만 지울 수 있다.
+    # 그 경우는 막는다 — 반납된 책만 지울 수 있다. 실제 삭제는 "대여중 아님"을 조건으로 건 SQL
+    # 한 문장(BookRepository.delete_if_not_on_loan)이라, 그 기록은 DB 외래키 CASCADE 가 지운다.
     loans: Mapped[list["Loan"]] = relationship(
         back_populates="book", cascade="all, delete-orphan", order_by="Loan.borrowed_at.desc()"
     )

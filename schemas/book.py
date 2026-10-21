@@ -3,7 +3,7 @@
 from pydantic import BaseModel, field_validator
 
 from models.book import AUTHOR_MAX, TITLE_MAX, Book
-from models.loan import LoanStatus
+from models.loan import Loan, LoanStatus
 from schemas.common import clean
 from schemas.loan import LoanOut
 
@@ -36,8 +36,8 @@ class BookOut(BaseModel):
         return self.active_loan is None
 
     @classmethod
-    def of(cls, book: Book) -> "BookOut":
-        active = next((x for x in book.loans if x.status == LoanStatus.BORROWED), None)
+    def of(cls, book: Book, active: Loan | None) -> "BookOut":
+        """active = 지금 대여중인 기록(없으면 None). 목록은 따로 모아 읽고, 상세는 이력에서 고른다."""
         return cls(id=book.id, title=book.title, author=book.author,
                    active_loan=LoanOut.of(active) if active else None)
 
@@ -47,3 +47,8 @@ class BookDetail(BaseModel):
 
     book: BookOut
     history: list[LoanOut]
+
+    @classmethod
+    def of(cls, book: Book) -> "BookDetail":
+        active = next((x for x in book.loans if x.status == LoanStatus.BORROWED), None)
+        return cls(book=BookOut.of(book, active), history=[LoanOut.of(x) for x in book.loans])

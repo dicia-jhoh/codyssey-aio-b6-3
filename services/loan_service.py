@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 from models.loan import LoanStatus
 from repositories.book_repository import BookRepository
-from repositories.loan_repository import ActiveLoanExistsError, LoanRepository
+from repositories.loan_repository import ActiveLoanExistsError, LoanLimitError, LoanRepository
 from schemas.loan import LoanOut
 from services.errors import BusinessRuleError, ForbiddenError, NotFoundError
 
@@ -32,15 +32,17 @@ class LoanService:
             raise NotFoundError(f"{book_id}번 책을 찾을 수 없습니다.")
         if self.loans.active_for_book(book_id) is not None:
             raise BusinessRuleError(f"「{book.title}」은(는) 이미 대여중입니다.")
+        limit_msg = f"한 사람이 동시에 빌릴 수 있는 책은 {MAX_ACTIVE}권까지입니다. 먼저 반납하세요."
         if self.loans.active_count_for_member(member_id) >= MAX_ACTIVE:
-            raise BusinessRuleError(
-                f"한 사람이 동시에 빌릴 수 있는 책은 {MAX_ACTIVE}권까지입니다. 먼저 반납하세요."
-            )
+            raise BusinessRuleError(limit_msg)
         try:
-            loan = self.loans.add(member_id, book_id)
+            loan = self.loans.add(member_id, book_id, max_active=MAX_ACTIVE)
         except ActiveLoanExistsError as exc:
             # 위 확인과 저장 사이에 다른 사람이 먼저 빌렸다 — DB 유일 인덱스가 막아 준 경우
             raise BusinessRuleError(f"「{book.title}」은(는) 방금 다른 회원이 빌렸습니다.") from exc
+        except LoanLimitError as exc:
+            # 같은 회원이 거의 동시에 여러 권을 빌렸다 — 저장소가 넣은 뒤 다시 세어 되돌린 경우
+            raise BusinessRuleError(limit_msg) from exc
         return LoanOut.of(loan)
 
     def return_loan(self, member_id: int, loan_id: int) -> LoanOut:

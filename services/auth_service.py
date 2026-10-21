@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from auth.security import hash_password, verify_password
 from database import get_db
-from repositories.member_repository import MemberRepository
+from repositories.member_repository import MemberRepository, UsernameTakenError
 from schemas.common import error_messages
 from schemas.member import MemberOut, SignupIn
 from services.errors import FormError
@@ -30,9 +30,13 @@ class AuthService:
                             password_confirm=password_confirm)
         except ValidationError as exc:
             raise FormError(error_messages(exc), values) from exc
+        taken = FormError({"username": "이미 쓰고 있는 아이디입니다."}, values)
         if self.members.get_by_username(data.username) is not None:
-            raise FormError({"username": "이미 쓰고 있는 아이디입니다."}, values)
-        member = self.members.add(data.username, data.name, hash_password(data.password))
+            raise taken
+        try:
+            member = self.members.add(data.username, data.name, hash_password(data.password))
+        except UsernameTakenError as exc:  # 위 확인 직후 다른 요청이 같은 아이디로 먼저 가입
+            raise taken from exc
         return MemberOut.model_validate(member)
 
 

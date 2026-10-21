@@ -16,7 +16,7 @@ class MemberService:
         self.members = members
 
     def get_detail(self, member_id: int) -> MemberDetail:
-        member = self.members.get(member_id)
+        member = self.members.get_detail(member_id)
         if member is None:
             raise NotFoundError(f"{member_id}번 회원을 찾을 수 없습니다.")
         # member.loans · member.posts — relationship 이 SQL 을 대신 써서 DB 에서 읽어 온다.

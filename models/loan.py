@@ -39,6 +39,7 @@ class Loan(Base):
             "book_id",
             unique=True,
             sqlite_where=text("status = 'BORROWED'"),
+            postgresql_where=text("status = 'BORROWED'"),  # 다른 DB 에서도 "대여중만" 조건 유지
         ),
     )
 
