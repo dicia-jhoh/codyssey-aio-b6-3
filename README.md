@@ -9,7 +9,7 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.156-009688?logo=fastapi&logoColor=white)
 ![Auth](https://img.shields.io/badge/Auth-Session%20cookie%20%C2%B7%20bcrypt-6A1B9A)
 ![Models](https://img.shields.io/badge/Models-4%20%C2%B7%201%3AN%20%C3%973-D71F00)
-![Tests](https://img.shields.io/badge/Tests-55%20passed-2E7D32)
+![Tests](https://img.shields.io/badge/Tests-57%20passed-2E7D32)
 ![Bonus](https://img.shields.io/badge/Bonus-3%2F5-FF385C)
 
 경남 AI/SW 기초 · 데이터베이스와 백엔드 · [B6-2 동네 게시판](#-b6-2-에서-무엇이-바뀌었나)에서 출발
@@ -196,9 +196,9 @@
     ```
     👀 마지막에 `OK` 가 나오면 전부 통과다(걸린 시간 숫자는 컴퓨터마다 다르다).
     ```text
-    .......................................................
+    .........................................................
     ----------------------------------------------------------------------
-    Ran 55 tests in 7.751s
+    Ran 57 tests in 7.865s
 
     OK
     ```
@@ -561,7 +561,7 @@ flowchart LR
 ## 🧪 테스트
 > 🧒 사람이 브라우저로 하던 확인(로그인·빌리기·반납·남의 것 건드리기…)을 프로그램이 대신 한다.
 
-- 실행: `python3 -m unittest discover -s tests -v` (가상환경을 켠 상태로, 프로젝트 폴더에서) → **55개 통과**.
+- 실행: `python3 -m unittest discover -s tests -v` (가상환경을 켠 상태로, 프로젝트 폴더에서) → **57개 통과**.
 - B6-2 와 같은 방식이다: `tests/helpers.py` 의 `LiveServer` 가 **진짜 uvicorn 서버**를 임시 DB·8014 포트로 띄우고, 표준 라이브러리 `urllib` 로 요청한다. `TestClient` 는 `httpx` 가 필요해 허용 목록을 벗어나므로 쓰지 않았다.
 - `Client` 하나 = 브라우저 하나. `http.cookiejar.CookieJar` 가 로그인 쿠키를 들고 다니므로 `demo`·`friend` 두 사람이 동시에 움직이는 상황(남의 책 반납 등)을 그대로 재현한다. 303 은 따라가지 않고 `Location` 을 직접 단언한다.
 
@@ -575,9 +575,9 @@ flowchart LR
 | `PostOwnershipTest` | 2 | 남의 글 수정·삭제 403 · 빈칸 422 |
 | `SearchFilterTest` | 2 | 제목·저자 검색 · 상태 필터(대여 가능/대여중/모르는 값) |
 | `ErrorPageTest` | 1 | 없는 주소 404 화면에도 로그인 상태 머리글 |
-| `OcrSecurityTest` | 3 | 옛 고정 열쇠로 위조한 쿠키 거부 · 다른 출처 로그인/가입 POST 403 · 같은 출처 POST 는 통과 |
+| `OcrSecurityTest` | 4 | 옛 고정 열쇠로 위조한 쿠키 거부 · 다른 출처 로그인/가입 POST 403 · 같은 호스트 다른 스킴 403 · 같은 출처 POST 는 통과 |
 | `RelationshipPolicyTest` | 6 | 양방향 관계 · 회원 삭제 RESTRICT · 글 CASCADE · 책 → 기록 CASCADE · 책마다 대여중 1건 · 동시 대여 → 도메인 오류 |
-| `OcrFindingTest` | 7 | 사전 확인 없이도 3권 한도 · 외래키 실패 오분류 없음 · 대여중 책 삭제 원자적 거부 · 중복 가입 → 폼 오류 · PostgreSQL 부분 인덱스 · 목록이 이력 안 읽음 · 상세 쿼리 수 일정 |
+| `OcrFindingTest` | 8 | 사전 확인 없이도 3권 한도 · 외래키 실패 오분류 없음 · 대여중 책 삭제 원자적 거부 · 먼저 지워진 책은 404 · 중복 가입 → 폼 오류 · PostgreSQL 부분 인덱스 · 목록이 이력 안 읽음 · 상세 쿼리 수 일정 |
 | `StructureTest` | 8 | 필수 폴더(auth 포함) · 허용 패키지만 · import 화이트리스트 · 레이어 경계 · `/app` 라우터 5개 가드 · 비밀번호 원문 칸 없음 |
 | `ConnectArgsTest` · `LiveServerCleanupTest` | 2 · 1 | B6-2 에서 가져온 OCR 회귀 테스트 |
 
@@ -601,6 +601,7 @@ flowchart LR
 - **권한**: 다단계 역할은 요구하지 않으므로 「로그인 여부」 + 「내 것인가(빌린 사람·작성자)」만 본다. 책 등록·삭제는 동아리 공용이라 회원 누구나(대여중이면 삭제 거부).
 - **회원 탈퇴 화면은 없다**: 원문 기능 목록에 없다. 회원 삭제 시 정책(대여 기록 RESTRICT, 글 CASCADE)은 모델·주석·`tests/test_models.py` 로만 보였다.
 - **포트**: 원문(B6-2)대로 앱은 8000, 자동 테스트만 8014(`TEST_PORT` 로 바꿀 수 있다).
+- **동시 요청 보장은 SQLite 기준**: 「넣고 다시 세기」(3권 한도)와 「조건 붙인 DELETE 한 문장」(대여중 책 삭제 거부)은 SQLite 의 DB 전체 쓰기 잠금 위에서 맞다. PostgreSQL 로 옮기면 대여·삭제 전에 회원·책 행을 `SELECT … FOR UPDATE` 로 잠가야 한다(OCR 2회차 반려 사유).
 - **로그인 실패 상태 코드**: 화면을 다시 그리되 401 로 응답한다(사람은 화면 문구로, 프로그램은 코드로 실패를 안다).
 - **HTML `required` 생략**: 서버 검증 문구가 화면에서 보이도록 브라우저 검사를 일부러 걸지 않았다.
 
@@ -610,6 +611,7 @@ flowchart LR
 | 회차 | 범위 | 지적 | 반영 | 반려 |
 |---|---|---:|---:|---:|
 | 1 | 뼈대 커밋 → 라우터·화면 커밋(로그인·대여·반납 동작) | 13 | 13 | 0 |
+| 2 | 1회 이후 → README 커밋(OCR 1 수정·테스트) | 6 | 2 | 4 |
 
 **1회차 — 13건 전부 재현해 보고 반영**(같은 원인 2쌍은 한 번에 고쳤다).
 
@@ -626,6 +628,15 @@ flowchart LR
 | 11 | 🟡 회원 상세 N+1(기록마다 책 쿼리) | 쿼리 수가 기록 수만큼 늘어남 | `MemberRepository.get_detail` 에 `selectinload` · `test_detail_pages_use_constant_queries` |
 | 12 | 🟡 책 상세 N+1(이력마다 회원 쿼리) | 같음 | `BookRepository.get_detail` 에 `selectinload` · 같은 테스트 |
 | 13 | 🟡 도서 목록이 모든 책의 지난 이력까지 읽음 | 목록 뒤 `book.loans` 가 이미 읽혀 있음 | 목록은 「대여중」 줄만 따로 한 번에(`active_loans_for`) · `test_book_list_does_not_load_history` |
+
+**2회차 — 6건 중 2건 반영, 4건(같은 주장 2쌍) 반려.**
+
+| # | 지적 | 판단 | 근거 · 처리 |
+|---:|---|---|---|
+| 1 | 🟠 출처 비교가 호스트·포트만 봄 — `https://` 출처가 `http://` 앱에 통과 | **반영** | `Origin: https://127.0.0.1:8014` 로 http 앱에 로그인 → 303 재현. 스킴까지 비교 · `test_other_scheme_same_host_is_refused` |
+| 2 | 🟢 두 삭제 요청이 겹치면 늦은 쪽이 「대여중이라 못 지움」(409) | **반영** | 확인 직후 다른 세션이 먼저 지우게 해서 409 재현. 못 지웠으면 다시 조회해 없으면 404 · `test_book_deleted_by_someone_else_is_404_not_on_loan` |
+| 3·4 | 🔴 PostgreSQL READ COMMITTED 에서는 「넣고 다시 세기」가 3권 한도를 못 지킨다 | 반려 | 이 앱이 실제로 도는 DB 는 SQLite 이고(PostgreSQL 드라이버는 허용 패키지 밖), SQLite 는 쓰기 잠금이 DB 전체라 두 INSERT 가 겹치지 않는다. 실서버에 같은 회원으로 12권 동시 대여를 보내 **303 3건 · 409 9건, 대여중 3권**을 확인했다. PostgreSQL 에서는 재현할 수 없어 아래 「이렇게 해석했다」에 「옮기면 회원 행 잠금 필요」로 남겼다 |
+| 5·6 | 🔴 PostgreSQL 에서는 삭제 한 문장도 동시 대여와 겹칠 수 있다 | 반려 | 같은 이유. SQLite 실서버에서 「대여 ↔ 삭제」 동시 요청 15쌍을 보내 **둘 다 성공한 쌍 0, 책 없는 대여 기록 0** 을 확인했다 |
 
 - 테스트로 고정한 지적은 고치기 전 코드에 새 테스트를 돌려 실패하는 것(빨강)을 먼저 확인했다.
 
