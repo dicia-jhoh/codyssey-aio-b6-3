@@ -1,12 +1,9 @@
-"""게시글 저장소 — SQLAlchemy Session 으로 posts 테이블을 읽고 쓴다.
-
-여기에는 "어떻게 저장하나"만 있다. "무엇을 저장해도 되나"(검증)는 서비스가 정한다.
-"""
+"""게시글 저장소 — B6-2 와 같고, 작성자가 회원 번호(author_id)로 바뀌었다."""
 
 from datetime import datetime
 
 from sqlalchemy import or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from models.post import Post
 
@@ -17,7 +14,7 @@ class PostRepository:
 
     def list(self, keyword: str | None = None, limit: int | None = None) -> list[Post]:
         """최신 글이 위로. keyword 가 있으면 제목이나 내용에 그 글자가 들어간 글만(LIKE)."""
-        stmt = select(Post).order_by(Post.id.desc())
+        stmt = select(Post).options(selectinload(Post.author)).order_by(Post.id.desc())
         if keyword:
             # autoescape=True — 검색어의 % _ 를 와일드카드가 아니라 글자 그대로 찾는다.
             stmt = stmt.where(
@@ -33,17 +30,17 @@ class PostRepository:
     def get(self, post_id: int) -> Post | None:
         return self.db.get(Post, post_id)
 
-    def add(self, title: str, author: str, content: str) -> Post:
+    def add(self, author_id: int, title: str, content: str) -> Post:
         now = datetime.now()  # 새 글은 작성일시 = 수정일시(같은 순간)로 시작한다
-        post = Post(title=title, author=author, content=content, created_at=now, updated_at=now)
+        post = Post(author_id=author_id, title=title, content=content,
+                    created_at=now, updated_at=now)
         self.db.add(post)
         self.db.commit()
         self.db.refresh(post)
         return post
 
-    def update(self, post: Post, title: str, author: str, content: str) -> Post:
+    def update(self, post: Post, title: str, content: str) -> Post:
         post.title = title
-        post.author = author
         post.content = content
         self.db.commit()
         self.db.refresh(post)

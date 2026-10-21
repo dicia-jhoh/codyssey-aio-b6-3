@@ -1,8 +1,4 @@
-"""게시글 서비스 — 검증하고, 저장소를 부르고, ORM 객체를 PostOut(DTO)으로 바꿔 돌려준다.
-
-라우터는 이 클래스만 알고 SQLAlchemy 는 모른다. 그래서 저장 방식을 바꿔도 라우터는
-그대로다(레이어 분리).
-"""
+"""게시글 서비스 — B6-2 와 같은 CRUD 에 "작성자 본인만 수정·삭제" 규칙을 더했다."""
 
 from fastapi import Depends
 from pydantic import ValidationError
@@ -11,73 +7,59 @@ from sqlalchemy.orm import Session
 from database import get_db
 from models.post import Post
 from repositories.post_repository import PostRepository
+from schemas.common import error_messages
 from schemas.post import PostIn, PostOut
-
-
-class PostNotFoundError(Exception):
-    """없는 번호의 글을 찾았다 — 라우터가 '찾을 수 없습니다' 화면으로 바꾼다."""
-
-    def __init__(self, post_id: int) -> None:
-        super().__init__(f"post {post_id} not found")
-        self.post_id = post_id
-
-
-class PostValidationError(Exception):
-    """필수값이 비었거나 너무 길다 — errors = {필드: 안내 문구}, values = 사용자가 친 값."""
-
-    def __init__(self, errors: dict[str, str], values: dict[str, str]) -> None:
-        super().__init__("; ".join(errors.values()))
-        self.errors = errors
-        self.values = values
+from services.errors import FormError, ForbiddenError, NotFoundError
 
 
 class PostService:
     def __init__(self, repo: PostRepository) -> None:
         self.repo = repo
 
-    # --- 읽기 -------------------------------------------------------------
     def list_posts(self, keyword: str | None = None) -> list[PostOut]:
         keyword = (keyword or "").strip() or None
-        return [PostOut.model_validate(p) for p in self.repo.list(keyword)]
+        return [PostOut.of(p) for p in self.repo.list(keyword)]
 
     def recent_posts(self, limit: int = 3) -> list[PostOut]:
-        return [PostOut.model_validate(p) for p in self.repo.list(limit=limit)]
+        return [PostOut.of(p) for p in self.repo.list(limit=limit)]
 
     def get_post(self, post_id: int) -> PostOut:
-        return PostOut.model_validate(self._get_or_raise(post_id))
+        return PostOut.of(self._get_or_raise(post_id))
 
-    # --- 쓰기 -------------------------------------------------------------
-    def create_post(self, title: str, author: str, content: str) -> PostOut:
-        data = self._validate(title, author, content)
-        post = self.repo.add(data.title, data.author, data.content)
-        return PostOut.model_validate(post)
+    def get_own_post(self, member_id: int, post_id: int) -> PostOut:
+        return PostOut.of(self._get_own_or_raise(member_id, post_id))
 
-    def update_post(self, post_id: int, title: str, author: str, content: str) -> PostOut:
-        post = self._get_or_raise(post_id)  # 없는 글이면 검증보다 먼저 404
-        data = self._validate(title, author, content)
-        post = self.repo.update(post, data.title, data.author, data.content)
-        return PostOut.model_validate(post)
+    def create_post(self, author_id: int, title: str, content: str) -> PostOut:
+        data = self._validate(title, content)
+        return PostOut.of(self.repo.add(author_id, data.title, data.content))
 
-    def delete_post(self, post_id: int) -> None:
-        self.repo.delete(self._get_or_raise(post_id))
+    def update_post(self, member_id: int, post_id: int, title: str, content: str) -> PostOut:
+        post = self._get_own_or_raise(member_id, post_id)  # 없거나 남의 글이면 검증보다 먼저
+        data = self._validate(title, content)
+        return PostOut.of(self.repo.update(post, data.title, data.content))
 
-    # --- 내부 -------------------------------------------------------------
+    def delete_post(self, member_id: int, post_id: int) -> None:
+        self.repo.delete(self._get_own_or_raise(member_id, post_id))
+
     def _get_or_raise(self, post_id: int) -> Post:
         post = self.repo.get(post_id)
         if post is None:
-            raise PostNotFoundError(post_id)
+            raise NotFoundError(f"{post_id}번 글을 찾을 수 없습니다.")
+        return post
+
+    def _get_own_or_raise(self, member_id: int, post_id: int) -> Post:
+        post = self._get_or_raise(post_id)
+        if post.author_id != member_id:
+            raise ForbiddenError("내가 쓴 글만 고치거나 지울 수 있습니다.")
         return post
 
     @staticmethod
-    def _validate(title: str, author: str, content: str) -> PostIn:
-        values = {"title": title, "author": author, "content": content}
+    def _validate(title: str, content: str) -> PostIn:
         try:
-            return PostIn(**values)
+            return PostIn(title=title, content=content)
         except ValidationError as exc:
-            errors = {str(e["loc"][0]): str(e["ctx"]["error"]) for e in exc.errors()}
-            raise PostValidationError(errors, values) from exc
+            raise FormError(error_messages(exc), {"title": title, "content": content}) from exc
 
 
 def get_post_service(db: Session = Depends(get_db)) -> PostService:
-    """요청마다 Session → 저장소 → 서비스를 조립한다. 라우터는 Depends 로 이걸 받는다."""
     return PostService(PostRepository(db))
