@@ -296,7 +296,7 @@
 - **성공 표시**: 다음 화면에 한 번만 「✅ 로그인했습니다. 김코디님 환영합니다!」(세션 flash) + 머리글이 로그인 상태로 바뀐다.
 - **로그아웃** `POST /logout` → `session.clear()` → 303 `/`. GET 으로는 안 된다(405) — 링크 미리보기가 로그아웃시키지 않게.
 - **테스트 계정 저장 방식**: DB 저장(`seed.py`). [테스트 계정](#-테스트-계정) 절에 ID/PW.
-- 모듈 분리: 인증·인가 코드는 전부 `auth/` 에 있다 — `security.py`(해시) · `session.py`(세션 읽고 쓰기, `safe_next`) · `dependencies.py`(가드).
+- 모듈 분리: 인증·인가 코드는 전부 `auth/` 에 있다 — `security.py`(해시) · `session.py`(세션 읽고 쓰기, `safe_next`) · `dependencies.py`(가드) · `csrf.py`(다른 출처 POST 거절).
 
 ## 2. 접근 제어(인가)
 > 🧒 `/app` 으로 시작하는 주소는 문 앞에 경비(`require_login`)가 서 있다. 회원증이 없으면 들어가기 **전에** 로그인 화면으로 돌려보낸다.
@@ -493,7 +493,7 @@ INFO:     Finished server process [1115217]
 ├── database.py          # 엔진 · 세션 · get_db · SQLite 외래키 ON
 ├── templating.py        # Jinja2 + 모든 화면에 current_user·flash 넣는 context processor
 ├── seed.py              # 테스트 계정 2개 · 책 4권 · 예시 대여 2건 · 글 1개
-├── auth/                # 인증·인가: security(bcrypt) · session(로그인 세션·safe_next) · dependencies(require_login)
+├── auth/                # 인증·인가: security(bcrypt) · session(세션·safe_next) · dependencies(require_login) · csrf(출처 검사)
 ├── models/              # ORM: member · book · loan · post (관계·삭제 정책 주석)
 ├── schemas/             # Pydantic: 입력 검증(SignupIn·BookIn·PostIn) · 출력 DTO(MemberOut·BookOut·LoanOut·PostOut…)
 ├── repositories/        # DB 접근: member · book · loan · post
