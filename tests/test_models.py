@@ -32,7 +32,9 @@ from services.errors import FormError
 from services.member_service import MemberService
 
 
-class RelationshipPolicyTest(unittest.TestCase):
+class _DbCase(unittest.TestCase):
+    """임시 SQLite 파일 + 회원 1명 + 책 1권으로 시작하는 공용 준비."""
+
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.engine = create_engine(f"sqlite:///{self.tmp / 'm.db'}")
@@ -53,6 +55,8 @@ class RelationshipPolicyTest(unittest.TestCase):
         return Loan(member=self.member, book=book or self.book, status=status,
                     borrowed_at=now, due_at=now + timedelta(days=14))
 
+
+class RelationshipPolicyTest(_DbCase):
     def test_back_populates_is_bidirectional(self):
         loan = self._loan()
         self.db.add(loan)
@@ -100,7 +104,7 @@ class RelationshipPolicyTest(unittest.TestCase):
 
 
 
-class OcrFindingTest(RelationshipPolicyTest):
+class OcrFindingTest(_DbCase):
     """OCR 리뷰 1회차 지적을 재현해 고정한 테스트 — 서비스의 사전 확인을 건너뛰어
     "확인과 저장 사이에 다른 요청이 끼어든" 상황을 만든다."""
 
