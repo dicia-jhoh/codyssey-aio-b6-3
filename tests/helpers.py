@@ -107,11 +107,12 @@ class Client:
             _NoRedirect, urllib.request.HTTPCookieProcessor(self.cookies)
         )
 
-    def request(self, method: str, path: str, data: dict | None = None) -> Response:
+    def request(self, method: str, path: str, data: dict | None = None,
+                headers: dict | None = None) -> Response:
         body = urllib.parse.urlencode(data).encode() if data is not None else None
         # 한글 검색어 등 ASCII 밖 글자는 브라우저처럼 %XX 로 바꿔 보낸다(이미 바뀐 % 는 그대로)
         url = self.base + urllib.parse.quote(path, safe="/?&=%")
-        req = urllib.request.Request(url, data=body, method=method)
+        req = urllib.request.Request(url, data=body, method=method, headers=headers or {})
         try:
             with self.opener.open(req, timeout=10) as resp:
                 return Response(resp.status, dict(resp.headers), resp.read().decode())
@@ -122,8 +123,8 @@ class Client:
     def get(self, path: str) -> Response:
         return self.request("GET", path)
 
-    def post(self, path: str, data: dict | None = None) -> Response:
-        return self.request("POST", path, data if data is not None else {})
+    def post(self, path: str, data: dict | None = None, headers: dict | None = None) -> Response:
+        return self.request("POST", path, data if data is not None else {}, headers)
 
     def login(self, username: str = "demo", password: str = "demo1234") -> Response:
         res = self.post("/login", {"username": username, "password": password})

@@ -3,17 +3,20 @@
 여기서 하는 일은 조립뿐이다: 테이블·예시 데이터 → 세션 미들웨어 → 라우터 → 전역 예외 처리기.
 """
 
+import logging
 import os
+import secrets
 from contextlib import asynccontextmanager
 from urllib.parse import quote
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import RedirectResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
 import models  # noqa: F401 — 모델 클래스를 import 해야 Base.metadata 에 테이블이 등록된다
+from auth.csrf import same_origin_only
 from auth.dependencies import LoginRequired
 from database import Base, SessionLocal, engine
 from routers import auth, books, dashboard, home, loans, members, posts
@@ -21,10 +24,14 @@ from seed import seed_if_empty
 from services.errors import AppError
 from templating import templates
 
-# 세션 쿠키 서명 열쇠. 이 값을 아는 사람은 아무 회원으로나 위장한 쿠키를 만들 수 있으므로
-# 실제로 배포할 때는 반드시 환경변수 SECRET_KEY 로 긴 무작위 값을 준다.
-# 기본값은 "내 컴퓨터에서 따라 해 보기"용이다(README 「세션을 고른 이유」).
-SECRET_KEY = os.environ.get("SECRET_KEY", "dev-only-change-me-club-bookshelf")
+log = logging.getLogger("uvicorn.error")
+
+# 세션 쿠키 서명 열쇠. 이 값을 아는 사람은 아무 회원으로나 위장한 쿠키를 만들 수 있다.
+# 그래서 코드에 고정 기본값을 두지 않는다 — 환경변수 SECRET_KEY 가 없으면 켤 때마다 무작위
+# 열쇠를 만든다(대신 서버를 다시 켜면 모두 다시 로그인해야 한다). 배포할 때는 SECRET_KEY 를 준다.
+SECRET_KEY = os.environ.get("SECRET_KEY") or secrets.token_urlsafe(32)
+# HTTPS 로 배포하면 HTTPS_ONLY=1 — 쿠키가 암호화되지 않은 http 로는 나가지 않는다.
+HTTPS_ONLY = os.environ.get("HTTPS_ONLY") == "1"
 
 
 @asynccontextmanager
@@ -33,17 +40,20 @@ async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
     with SessionLocal() as db:
         seed_if_empty(db)
+    if "SECRET_KEY" not in os.environ:
+        log.info("SECRET_KEY 없음 — 이번 실행 전용 무작위 열쇠로 세션을 서명합니다")
     yield
 
 
-app = FastAPI(title="동아리 책장", lifespan=lifespan)
+# 모든 POST 앞에 "우리 사이트에서 온 요청인가" 검사(auth/csrf.py)
+app = FastAPI(title="동아리 책장", lifespan=lifespan, dependencies=[Depends(same_origin_only)])
 app.add_middleware(
     SessionMiddleware,
     secret_key=SECRET_KEY,
     session_cookie="club_session",
     max_age=60 * 60 * 8,  # 8시간 뒤 다시 로그인
     same_site="lax",  # 다른 사이트에서 보낸 POST 에는 쿠키가 안 실린다(CSRF 1차 방어)
-    https_only=False,  # 로컬 http 실습용. HTTPS 로 배포하면 True
+    https_only=HTTPS_ONLY,  # 기본 False = 로컬 http 실습용
 )
 for module in (home, auth, dashboard, books, loans, members, posts):
     app.include_router(module.router)

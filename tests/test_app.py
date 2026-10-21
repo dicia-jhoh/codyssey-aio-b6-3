@@ -4,11 +4,15 @@
 서버는 임시 DB 로 뜨고, 처음 켤 때 seed.py 의 테스트 계정(demo·friend)과 책 4권이 들어간다.
 """
 
+import base64
+import json
 import re
 import sqlite3
 import unittest
 import uuid
 from contextlib import closing
+
+import itsdangerous
 
 from tests.helpers import LiveServer
 
@@ -85,6 +89,37 @@ class PublicAndGuardTest(unittest.TestCase):
         for cookie in c.cookies:
             cookie.value = cookie.value[:-4] + "AAAA"  # 서명이 깨진 쿠키
         self.assertEqual(c.get("/app").status, 303)
+
+
+class OcrSecurityTest(unittest.TestCase):
+    """OCR 리뷰 1회차 보안 지적 재현 — 고치기 전에는 둘 다 통과(=뚫림)했다."""
+
+    def test_cookie_signed_with_old_public_key_is_rejected(self):
+        # 예전 코드의 고정 기본 열쇠로 "1번 회원" 쿠키를 위조해 본다
+        signer = itsdangerous.TimestampSigner("dev-only-change-me-club-bookshelf")
+        payload = base64.b64encode(json.dumps({"member_id": 1, "member_name": "x"}).encode())
+        forged = signer.sign(payload).decode()
+        res = server.client().request("GET", "/app", headers={"Cookie": f"club_session={forged}"})
+        self.assertEqual(res.status, 303)
+        self.assertTrue(res.headers["location"].startswith("/login"))
+
+    def test_cross_site_login_post_is_refused(self):
+        c = server.client()
+        res = c.post("/login", {"username": "demo", "password": "demo1234"},
+                     headers={"Origin": "https://evil.example"})
+        self.assertEqual(res.status, 403)
+        self.assertIn("다른 사이트에서 보낸 요청은 받지 않습니다.", res.body)
+        self.assertEqual(c.get("/app").status, 303)  # 세션이 생기지 않았다
+        res = c.post("/signup", {"username": f"u{_uid()}", "name": "a", "password": "12345678",
+                                 "password_confirm": "12345678"},
+                     headers={"Origin": "null"})
+        self.assertEqual(res.status, 403)
+
+    def test_same_origin_post_still_works(self):
+        c = server.client()
+        res = c.post("/login", {"username": "demo", "password": "demo1234"},
+                     headers={"Origin": server.base})
+        self.assertEqual(res.status, 303)
 
 
 class LoginTest(unittest.TestCase):
