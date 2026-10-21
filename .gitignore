@@ -1,0 +1,11 @@
+# 가상환경 — 각자 컴퓨터에서 만든다(README 따라 하기 3단계)
+.venv/
+venv/
+
+# SQLite DB — 실행하면 자동으로 생기는 "내 데이터"라 저장소에 올리지 않는다
+database.db
+*.db-journal
+
+# 파이썬 캐시
+__pycache__/
+*.pyc
