@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="card">
+  <h1>📋 동네 게시판</h1>
+  <p>동네 소식을 글로 남기는 게시판입니다. 글을 쓰고, 목록과 상세를 보고, 고치고, 지울 수 있습니다.</p>
+  <div class="row">
+    <a class="btn" href="/posts">글 목록 보기</a>
+    <a class="btn primary" href="/posts/new">새 글 쓰기</a>
+  </div>
+</section>
+<section class="card">
+  <h2>최근 글</h2>
+  {% if recent %}
+  <ul class="posts">
+    {% for post in recent %}
+    <li><span>{{ post.title }} <span class="muted">· {{ post.author }}</span></span>
+        <a href="/posts/{{ post.id }}">상세보기</a></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted">아직 글이 없습니다. 첫 글을 써 보세요.</p>
+  {% endif %}
+</section>
+{% endblock %}

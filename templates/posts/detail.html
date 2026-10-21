@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}{{ post.title }} · 동네 게시판{% endblock %}
+{% block content %}
+<article class="card">
+  <h1>{{ post.title }}</h1>
+  <dl>
+    <dt>번호</dt><dd>{{ post.id }}</dd>
+    <dt>작성자</dt><dd>{{ post.author }}</dd>
+    <dt>작성일시</dt><dd>{{ post.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</dd>
+    <dt>수정일시</dt><dd>{{ post.updated_at.strftime('%Y-%m-%d %H:%M:%S') }}</dd>
+  </dl>
+  <div class="content">{{ post.content }}</div>
+</article>
+<div class="row">
+  <a class="btn" href="/posts/{{ post.id }}/edit">✏️ 수정</a>
+  <form class="inline" method="post" action="/posts/{{ post.id }}/delete"
+        onsubmit="return confirm('이 글을 삭제할까요? 되돌릴 수 없습니다.');">
+    <button class="btn danger" type="submit">🗑️ 삭제</button>
+  </form>
+  <a href="/posts">← 목록으로</a>
+</div>
+{% endblock %}

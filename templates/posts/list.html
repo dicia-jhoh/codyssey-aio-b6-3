@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}글 목록 · 동네 게시판{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>글 목록</h1>
+  <form method="get" action="/posts" class="row" role="search">
+    <input type="search" name="q" value="{{ q }}" placeholder="제목·내용 검색" aria-label="검색어" style="flex:1">
+    <button class="btn" type="submit">검색</button>
+    {% if q %}<a href="/posts">검색 지우기</a>{% endif %}
+  </form>
+  {% if q %}<p class="muted">「{{ q }}」 검색 결과 {{ posts|length }}건</p>{% endif %}
+  {% if posts %}
+  <ul class="posts">
+    {% for post in posts %}
+    <li>
+      <span>{{ post.title }} <span class="muted">· {{ post.author }} · {{ post.created_at.strftime('%Y-%m-%d %H:%M') }}</span></span>
+      <a href="/posts/{{ post.id }}">상세보기</a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% elif q %}
+  <p class="muted">검색 결과가 없습니다.</p>
+  {% else %}
+  <p class="muted">아직 글이 없습니다.</p>
+  {% endif %}
+  <p class="row" style="margin-top:18px"><a class="btn primary" href="/posts/new">새 글 쓰기</a></p>
+</section>
+{% endblock %}

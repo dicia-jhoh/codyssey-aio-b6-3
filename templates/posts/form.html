@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}{{ "새 글 쓰기" if mode == "create" else "글 수정" }} · 동네 게시판{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>{{ "새 글 쓰기" if mode == "create" else "글 수정" }}</h1>
+  {% if errors %}
+  <div class="errors" role="alert">⚠️ 저장하지 않았습니다. 아래 칸을 확인하세요.</div>
+  {% endif %}
+  <form method="post" action="{{ action }}">
+    <label for="title">제목</label>
+    <input type="text" id="title" name="title" maxlength="100" value="{{ values.title or '' }}">
+    {% if errors.title %}<p class="error">{{ errors.title }}</p>{% endif %}
+
+    <label for="author">작성자</label>
+    <input type="text" id="author" name="author" maxlength="30" value="{{ values.author or '' }}">
+    {% if errors.author %}<p class="error">{{ errors.author }}</p>{% endif %}
+
+    <label for="content">내용</label>
+    <textarea id="content" name="content">{{ values.content or '' }}</textarea>
+    {% if errors.content %}<p class="error">{{ errors.content }}</p>{% endif %}
+
+    <p class="row" style="margin-top:18px">
+      <button class="btn primary" type="submit">저장</button>
+      <a href="{{ cancel }}">취소</a>
+      <a href="/posts">목록으로</a>
+    </p>
+  </form>
+</section>
+{% endblock %}
