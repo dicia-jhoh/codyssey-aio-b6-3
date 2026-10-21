@@ -1,6 +1,7 @@
-"""게시판 전체 흐름 — 실제 서버에 HTTP 로 요청해 과제 요구사항을 하나씩 확인한다.
+"""동아리 책장 전체 흐름 — 실제 서버에 HTTP 로 요청해 과제 요구사항을 하나씩 확인한다.
 
 실행: python -m unittest discover -s tests -v   (가상환경을 켠 상태에서, 프로젝트 폴더에서)
+서버는 임시 DB 로 뜨고, 처음 켤 때 seed.py 의 테스트 계정(demo·friend)과 책 4권이 들어간다.
 """
 
 import re
@@ -22,193 +23,341 @@ def tearDownModule():
     server.stop()
 
 
-def _unique(prefix: str) -> str:
-    return f"{prefix}-{uuid.uuid4().hex[:8]}"
+def _uid() -> str:
+    return uuid.uuid4().hex[:8]
 
 
-def _create(title: str, author: str = "민수", content: str = "본문입니다") -> int:
-    """글 하나를 만들고 새 글 번호를 돌려준다(303 Location 에서 꺼낸다)."""
-    res = server.post("/posts", {"title": title, "author": author, "content": content})
+def _demo():
+    c = server.client()
+    c.login("demo", "demo1234")
+    return c
+
+
+def _friend():
+    c = server.client()
+    c.login("friend", "friend1234")
+    return c
+
+
+def _new_book(client, title: str | None = None) -> int:
+    res = client.post("/app/books", {"title": title or f"테스트 책 {_uid()}", "author": "저자"})
     assert res.status == 303, res.status
-    match = re.fullmatch(r"/posts/(\d+)\?done=created", res.headers["location"])
-    assert match, res.headers["location"]
-    return int(match.group(1))
+    return int(re.fullmatch(r"/app/books/(\d+)", res.headers["location"]).group(1))
 
 
-class HomeTest(unittest.TestCase):
-    def test_home_explains_app_and_links_to_list_and_new(self):
-        res = server.get("/")
-        self.assertEqual(res.status, 200)
-        self.assertIn("동네 소식을 글로 남기는 게시판입니다", res.body)
-        self.assertIn('href="/posts"', res.body)
-        self.assertIn('href="/posts/new"', res.body)
+def _active_loan_id(client, book_id: int) -> int:
+    body = client.get(f"/app/books/{book_id}").body
+    return int(re.search(r'action="/app/loans/(\d+)/return"', body).group(1))
 
 
-class CrudTest(unittest.TestCase):
-    def test_create_redirects_303_then_detail_shows_every_field(self):
-        title = _unique("첫 글")
-        post_id = _create(title, author="지영", content="안녕하세요\n두 번째 줄")
-        res = server.get(f"/posts/{post_id}?done=created")
-        self.assertEqual(res.status, 200)
-        for text in (title, "지영", "안녕하세요\n두 번째 줄", "작성일시", "수정일시",
-                     "새 글을 저장했습니다"):
-            self.assertIn(text, res.body)
-        # 상세 화면에 수정 링크·삭제 버튼(POST 폼)·목록 링크가 있다
-        self.assertIn(f'href="/posts/{post_id}/edit"', res.body)
-        self.assertIn(f'action="/posts/{post_id}/delete"', res.body)
-        self.assertIn('href="/posts"', res.body)
+def _db():
+    return closing(sqlite3.connect(server.db_path))
 
-    def test_list_shows_created_post_with_detail_link(self):
-        title = _unique("목록용")
-        post_id = _create(title)
-        res = server.get("/posts")
-        self.assertEqual(res.status, 200)
-        self.assertIn(title, res.body)
-        self.assertIn(f'href="/posts/{post_id}"', res.body)
 
-    def test_refresh_after_create_does_not_duplicate(self):
-        title = _unique("새로고침")
-        post_id = _create(title)
-        # PRG: 브라우저의 F5 는 마지막 요청(= 리다이렉트된 GET)만 다시 보낸다
-        for _ in range(3):
-            self.assertEqual(server.get(f"/posts/{post_id}?done=created").status, 200)
-        self.assertEqual(server.get("/posts").body.count(title), 1)
+class PublicAndGuardTest(unittest.TestCase):
+    """요구사항 2 — 공개/보호 경로, 비로그인이면 로그인 화면으로."""
 
-    def test_update_redirects_and_changes_detail(self):
-        post_id = _create(_unique("고치기 전"))
-        new_title = _unique("고친 뒤")
-        res = server.post(f"/posts/{post_id}/edit",
-                          {"title": new_title, "author": "민수", "content": "새 내용"})
+    def test_public_pages_open_without_login(self):
+        c = server.client()
+        for path in ("/", "/login", "/signup"):
+            self.assertEqual(c.get(path).status, 200, path)
+
+    def test_protected_pages_redirect_to_login_with_next(self):
+        c = server.client()
+        for path in ("/app", "/app/books", "/app/books/1", "/app/posts", "/app/members/1",
+                     "/app/me", "/app/books/new"):
+            res = c.get(path)
+            self.assertEqual(res.status, 303, path)
+            self.assertTrue(res.headers["location"].startswith("/login?next=/app"), path)
+
+    def test_protected_post_is_blocked_and_changes_nothing(self):
+        c = server.client()
+        res = c.post("/app/books/1/borrow")
         self.assertEqual(res.status, 303)
-        self.assertEqual(res.headers["location"], f"/posts/{post_id}?done=updated")
-        detail = server.get(f"/posts/{post_id}").body
-        self.assertIn(new_title, detail)
-        self.assertIn("새 내용", detail)
+        self.assertEqual(res.headers["location"], "/login")  # POST 주소로는 돌려보내지 않는다
+        with _db() as conn:
+            n = conn.execute("SELECT COUNT(*) FROM loans WHERE book_id = 1").fetchone()[0]
+        self.assertEqual(n, 0)
 
-    def test_edit_form_is_prefilled_with_cancel_link(self):
-        title = _unique("미리 채움")
-        post_id = _create(title, content="원래 내용")
-        res = server.get(f"/posts/{post_id}/edit")
-        self.assertEqual(res.status, 200)
-        self.assertIn(f'value="{title}"', res.body)
-        self.assertIn("원래 내용", res.body)
-        self.assertIn(f'href="/posts/{post_id}"', res.body)  # 취소
-        self.assertIn(f'action="/posts/{post_id}/edit"', res.body)
-        self.assertIn('method="post"', res.body)
+    def test_tampered_cookie_is_not_trusted(self):
+        c = server.client()
+        c.login()
+        for cookie in c.cookies:
+            cookie.value = cookie.value[:-4] + "AAAA"  # 서명이 깨진 쿠키
+        self.assertEqual(c.get("/app").status, 303)
 
-    def test_delete_is_post_and_redirects_to_list(self):
-        title = _unique("지울 글")
-        post_id = _create(title)
-        res = server.post(f"/posts/{post_id}/delete")
+
+class LoginTest(unittest.TestCase):
+    """요구사항 1·3 — 로그인/로그아웃, 성공·실패 표시, 상태에 따른 UI."""
+
+    def test_logged_out_home_shows_login_button_only(self):
+        body = server.client().get("/").body
+        self.assertIn('href="/login"', body)
+        self.assertNotIn("님 환영합니다", body)
+        self.assertNotIn("로그아웃", body)
+        self.assertNotIn('href="/app/books"', body)  # 핵심 메뉴는 숨긴다
+
+    def test_wrong_password_shows_failure_and_stays_logged_out(self):
+        c = server.client()
+        res = c.post("/login", {"username": "demo", "password": "wrong-pass"})
+        self.assertEqual(res.status, 401)
+        self.assertIn("로그인 실패", res.body)
+        self.assertIn("아이디 또는 비밀번호가 올바르지 않습니다.", res.body)
+        self.assertIn('value="demo"', res.body)  # 아이디는 남겨 둔다
+        self.assertEqual(c.get("/app").status, 303)
+
+    def test_unknown_user_gets_same_message(self):
+        res = server.client().post("/login", {"username": "nobody", "password": "x" * 8})
+        self.assertEqual(res.status, 401)
+        self.assertIn("아이디 또는 비밀번호가 올바르지 않습니다.", res.body)
+
+    def test_too_long_password_is_wrong_not_server_error(self):
+        res = server.client().post("/login", {"username": "demo", "password": "가" * 30})
+        self.assertEqual(res.status, 401)
+
+    def test_login_success_changes_ui(self):
+        c = server.client()
+        res = c.post("/login", {"username": "demo", "password": "demo1234"})
         self.assertEqual(res.status, 303)
-        self.assertEqual(res.headers["location"], "/posts?done=deleted")
-        listing = server.get("/posts?done=deleted").body
-        self.assertNotIn(title, listing)
-        self.assertIn("글을 삭제했습니다", listing)
-        self.assertEqual(server.get(f"/posts/{post_id}").status, 404)
+        self.assertEqual(res.headers["location"], "/app")
+        dash = c.get("/app").body
+        self.assertIn("로그인했습니다. 김코디님 환영합니다!", dash)  # 성공 안내(한 번)
+        self.assertIn("<b>김코디</b>님 환영합니다", dash)
+        self.assertIn('action="/logout"', dash)
+        home = c.get("/").body
+        self.assertIn('href="/app/books"', home)
+        self.assertNotIn('href="/login"', home)
+        self.assertNotIn("로그인했습니다", home)  # flash 는 한 번만
 
-    def test_delete_by_get_is_refused(self):
-        post_id = _create(_unique("GET 으로 못 지움"))
-        self.assertEqual(server.get(f"/posts/{post_id}/delete").status, 405)
-        self.assertEqual(server.get(f"/posts/{post_id}").status, 200)
+    def test_next_returns_to_requested_page(self):
+        c = server.client()
+        target = c.get("/app/books?status=available").headers["location"]
+        self.assertEqual(target, "/login?next=/app/books%3Fstatus%3Davailable")
+        form = c.get(target).body
+        self.assertIn('name="next" value="/app/books?status=available"', form)
+        res = c.post("/login", {"username": "demo", "password": "demo1234",
+                                "next": "/app/books?status=available"})
+        self.assertEqual(res.headers["location"], "/app/books?status=available")
 
-    def test_new_form_has_inputs_save_and_cancel(self):
-        res = server.get("/posts/new")
-        self.assertEqual(res.status, 200)
-        for text in ('name="title"', 'name="author"', "<textarea", 'type="submit"',
-                     'action="/posts"', 'method="post"', ">취소<"):
-            self.assertIn(text, res.body)
+    def test_next_to_other_site_is_ignored(self):
+        for bad in ("//evil.example", "https://evil.example", "/\\evil.example", "javascript:x"):
+            c = server.client()
+            res = c.post("/login", {"username": "demo", "password": "demo1234", "next": bad})
+            self.assertEqual(res.headers["location"], "/app", bad)
+
+    def test_logout_is_post_and_locks_again(self):
+        c = _demo()
+        self.assertEqual(c.get("/logout").status, 405)
+        res = c.post("/logout")
+        self.assertEqual(res.status, 303)
+        self.assertEqual(res.headers["location"], "/")
+        self.assertIn("로그아웃했습니다.", c.get("/").body)
+        self.assertEqual(c.get("/app").status, 303)
 
 
-class NotFoundTest(unittest.TestCase):
-    def test_missing_id_shows_not_found_page_on_every_route(self):
-        missing = 999_999
-        cases = [
-            server.get(f"/posts/{missing}"),
-            server.get(f"/posts/{missing}/edit"),
-            server.post(f"/posts/{missing}/edit", {"title": "a", "author": "b", "content": "c"}),
-            server.post(f"/posts/{missing}/delete"),
-        ]
-        for res in cases:
+class SignupTest(unittest.TestCase):
+    """보너스 4 — 회원가입 + bcrypt 해시."""
+
+    def test_signup_logs_in_and_stores_hash_only(self):
+        c = server.client()
+        username = f"u{_uid()}"
+        res = c.post("/signup", {"username": username, "name": "새회원",
+                                 "password": "pass-word-1", "password_confirm": "pass-word-1"})
+        self.assertEqual(res.status, 303)
+        self.assertIn("<b>새회원</b>님 환영합니다", c.get("/app").body)
+        with _db() as conn:
+            (stored,) = conn.execute("SELECT password_hash FROM members WHERE username = ?",
+                                     (username,)).fetchone()
+        self.assertTrue(stored.startswith("$2b$"))
+        self.assertNotIn("pass-word-1", stored)
+        again = server.client()
+        self.assertEqual(again.post("/login", {"username": username,
+                                               "password": "pass-word-1"}).status, 303)
+
+    def test_signup_validation_messages(self):
+        c = server.client()
+        res = c.post("/signup", {"username": "demo", "name": "",
+                                 "password": "short", "password_confirm": "short"})
+        self.assertEqual(res.status, 422)
+        self.assertIn("이름을 입력하세요.", res.body)
+        self.assertIn("비밀번호는 8자 이상입니다.", res.body)
+        res = c.post("/signup", {"username": "demo", "name": "가짜",
+                                 "password": "12345678", "password_confirm": "12345678"})
+        self.assertIn("이미 쓰고 있는 아이디입니다.", res.body)
+        res = c.post("/signup", {"username": f"u{_uid()}", "name": "가",
+                                 "password": "12345678", "password_confirm": "87654321"})
+        self.assertIn("비밀번호 확인이 일치하지 않습니다.", res.body)
+        res = c.post("/signup", {"username": "Bad Name!", "name": "가",
+                                 "password": "12345678", "password_confirm": "12345678"})
+        self.assertIn("아이디는 영문 소문자·숫자·_ 로 3~20자입니다.", res.body)
+        self.assertEqual(c.get("/app").status, 303)  # 실패하면 로그인되지 않는다
+
+
+class LoanStateTest(unittest.TestCase):
+    """요구사항 4·5 — 상태 변경: 대여 가능 → 대여중 → 반납완료, 그리고 규칙 위반."""
+
+    def test_borrow_then_return_shows_before_and_after(self):
+        demo = _demo()
+        book_id = _new_book(demo)
+        before = demo.get(f"/app/books/{book_id}").body
+        self.assertIn("대여 가능", before)
+        self.assertIn("아직 아무도 빌리지 않았습니다", before)
+
+        res = demo.post(f"/app/books/{book_id}/borrow")
+        self.assertEqual((res.status, res.headers["location"]), (303, f"/app/books/{book_id}"))
+        during = demo.get(f"/app/books/{book_id}").body
+        self.assertIn("빌렸습니다. 반납 기한은", during)
+        self.assertIn('<span class="badge busy">대여중</span>', during)
+        self.assertIn("김코디</a>님이 빌림", during)
+        self.assertIn("반납하기", during)
+        self.assertIn(f'href="/app/books/{book_id}"', demo.get("/app").body)  # 내 책장에도
+
+        loan_id = _active_loan_id(demo, book_id)
+        res = demo.post(f"/app/loans/{loan_id}/return")
+        self.assertEqual(res.status, 303)
+        after = demo.get(f"/app/books/{book_id}").body
+        self.assertIn("상태: 대여중 → 반납완료", after)
+        self.assertIn('<span class="badge ok">대여 가능</span>', after)
+        self.assertIn('<span class="badge done">반납완료</span>', after)
+        with _db() as conn:
+            status, returned = conn.execute(
+                "SELECT status, returned_at FROM loans WHERE id = ?", (loan_id,)).fetchone()
+        self.assertEqual(status, "RETURNED")
+        self.assertIsNotNone(returned)
+
+    def test_cannot_borrow_book_already_on_loan(self):
+        demo, friend = _demo(), _friend()
+        book_id = _new_book(demo)
+        demo.post(f"/app/books/{book_id}/borrow")
+        res = friend.post(f"/app/books/{book_id}/borrow")
+        self.assertEqual(res.status, 409)
+        self.assertIn("이미 대여중입니다", res.body)
+        self.assertIn("다른 회원이 빌려 간 책", friend.get(f"/app/books/{book_id}").body)
+
+    def test_only_borrower_can_return_and_only_once(self):
+        demo, friend = _demo(), _friend()
+        book_id = _new_book(demo)
+        demo.post(f"/app/books/{book_id}/borrow")
+        loan_id = _active_loan_id(demo, book_id)
+        res = friend.post(f"/app/loans/{loan_id}/return")
+        self.assertEqual(res.status, 403)
+        self.assertIn("빌린 본인만 반납할 수 있습니다.", res.body)
+        self.assertEqual(demo.post(f"/app/loans/{loan_id}/return").status, 303)
+        res = demo.post(f"/app/loans/{loan_id}/return")
+        self.assertEqual(res.status, 409)
+        self.assertIn("이미 반납했습니다", res.body)
+
+    def test_borrow_limit_three(self):
+        c = server.client()
+        c.post("/signup", {"username": f"u{_uid()}", "name": "욕심쟁이",
+                           "password": "12345678", "password_confirm": "12345678"})
+        books = [_new_book(c) for _ in range(4)]
+        for book_id in books[:3]:
+            self.assertEqual(c.post(f"/app/books/{book_id}/borrow").status, 303)
+        res = c.post(f"/app/books/{books[3]}/borrow")
+        self.assertEqual(res.status, 409)
+        self.assertIn("3권까지", res.body)
+
+    def test_book_on_loan_cannot_be_deleted_but_returned_one_can(self):
+        demo = _demo()
+        book_id = _new_book(demo)
+        demo.post(f"/app/books/{book_id}/borrow")
+        res = demo.post(f"/app/books/{book_id}/delete")
+        self.assertEqual(res.status, 409)
+        self.assertIn("대여중이라 삭제할 수 없습니다", res.body)
+        demo.post(f"/app/loans/{_active_loan_id(demo, book_id)}/return")
+        self.assertEqual(demo.post(f"/app/books/{book_id}/delete").status, 303)
+        self.assertEqual(demo.get(f"/app/books/{book_id}").status, 404)
+        with _db() as conn:  # cascade: 반납된 기록도 같이 지워졌다
+            n = conn.execute("SELECT COUNT(*) FROM loans WHERE book_id = ?", (book_id,)).fetchone()
+        self.assertEqual(n[0], 0)
+
+    def test_missing_book_and_loan(self):
+        demo = _demo()
+        for res in (demo.get("/app/books/99999"), demo.post("/app/books/99999/borrow"),
+                    demo.post("/app/loans/99999/return")):
             self.assertEqual(res.status, 404)
             self.assertIn("해당 데이터를 찾을 수 없습니다", res.body)
-            self.assertIn(f"{missing}번 글을 찾을 수 없습니다", res.body)
 
-    def test_unknown_path_uses_same_page(self):
-        res = server.get("/posts/abc")
+
+class RelationTest(unittest.TestCase):
+    """요구사항 4 — 연관관계 데이터가 화면에 함께 나온다(seed 데이터 기준)."""
+
+    def test_member_detail_lists_loans_and_posts(self):
+        demo = _demo()
+        res = demo.get("/app/me")
+        self.assertEqual(res.status, 303)
+        body = demo.get(res.headers["location"]).body
+        self.assertIn("김코디", body)
+        self.assertIn("알고리즘 산책", body)  # Member.loans
+        self.assertIn("동아리 책장 이용 안내", body)  # Member.posts
+
+    def test_book_detail_shows_borrower_from_relation(self):
+        body = _demo().get("/app/books/2").body  # seed: 이세이가 빌린 「SQL 은 표로 생각한다」
+        self.assertIn("SQL 은 표로 생각한다", body)
+        self.assertIn("이세이</a>님이 빌림", body)
+        self.assertIn('<span class="badge late">연체</span>', body)
+
+    def test_post_shows_author_member(self):
+        demo = _demo()
+        res = demo.post("/app/posts", {"title": f"관계 {_uid()}", "content": "내용"})
+        body = demo.get(res.headers["location"]).body
+        self.assertRegex(body, r'href="/app/members/\d+">김코디</a>')
+
+
+class PostOwnershipTest(unittest.TestCase):
+    """B6-2 게시판 + 작성자 본인만 수정·삭제."""
+
+    def test_only_author_can_edit_or_delete(self):
+        demo, friend = _demo(), _friend()
+        res = demo.post("/app/posts", {"title": f"내 글 {_uid()}", "content": "본문"})
+        post_id = int(res.headers["location"].rsplit("/", 1)[1])
+        self.assertNotIn("✏️ 수정", friend.get(f"/app/posts/{post_id}").body)
+        self.assertEqual(friend.get(f"/app/posts/{post_id}/edit").status, 403)
+        self.assertEqual(friend.post(f"/app/posts/{post_id}/edit",
+                                     {"title": "탈취", "content": "x"}).status, 403)
+        self.assertEqual(friend.post(f"/app/posts/{post_id}/delete").status, 403)
+        self.assertEqual(demo.post(f"/app/posts/{post_id}/edit",
+                                   {"title": "고침", "content": "x"}).status, 303)
+        self.assertEqual(demo.post(f"/app/posts/{post_id}/delete").status, 303)
+        self.assertEqual(demo.get(f"/app/posts/{post_id}").status, 404)
+
+    def test_blank_post_is_not_saved(self):
+        res = _demo().post("/app/posts", {"title": " ", "content": ""})
+        self.assertEqual(res.status, 422)
+        self.assertIn("제목을 입력하세요.", res.body)
+        self.assertIn("내용을 입력하세요.", res.body)
+
+
+class SearchFilterTest(unittest.TestCase):
+    """보너스 2 — 검색·상태 필터(쿼리 파라미터 → 동적 쿼리)."""
+
+    def test_book_keyword_matches_title_or_author(self):
+        demo = _demo()
+        body = demo.get("/app/books?q=네트워크").body
+        self.assertIn("그림으로 보는 네트워크", body)
+        self.assertNotIn("알고리즘 산책", body)
+        self.assertIn("알고리즘 산책", demo.get("/app/books?q=정순서").body)  # 저자로
+
+    def test_status_filter(self):
+        demo = _demo()
+        borrowed = demo.get("/app/books?status=borrowed").body
+        self.assertIn("SQL 은 표로 생각한다", borrowed)
+        self.assertNotIn("그림으로 보는 네트워크", borrowed)
+        available = demo.get("/app/books?status=available").body
+        self.assertNotIn("SQL 은 표로 생각한다", available)
+        self.assertIn("그림으로 보는 네트워크", available)
+        self.assertIn("그림으로 보는 네트워크", demo.get("/app/books?status=zzz").body)  # 모르는 값 = 전체
+
+
+class ErrorPageTest(unittest.TestCase):
+    """보너스 1 — 실패 상황을 같은 화면으로(전역 예외 처리기)."""
+
+    def test_unknown_path_is_404_page_with_login_state(self):
+        res = _demo().get("/no-such-page")
         self.assertEqual(res.status, 404)
         self.assertIn("해당 데이터를 찾을 수 없습니다", res.body)
-
-
-class ValidationTest(unittest.TestCase):
-    """보너스 2 — 필수값이 비면 저장하지 않고 안내 문구를 보여 준다."""
-
-    def test_blank_fields_are_not_saved_and_messages_shown(self):
-        before = server.get("/posts").body.count("상세보기")
-        res = server.post("/posts", {"title": "   ", "author": "", "content": "내용만 있음"})
-        self.assertEqual(res.status, 422)
-        self.assertIn("제목을 입력하세요.", res.body)
-        self.assertIn("작성자를 입력하세요.", res.body)
-        self.assertNotIn("내용을 입력하세요.", res.body)
-        self.assertIn("내용만 있음", res.body)  # 친 내용은 지워지지 않는다
-        self.assertEqual(server.get("/posts").body.count("상세보기"), before)
-
-    def test_missing_form_fields_get_same_messages_not_json(self):
-        res = server.post("/posts", {})
-        self.assertEqual(res.status, 422)
-        self.assertIn("제목을 입력하세요.", res.body)
-
-    def test_too_long_title_is_rejected(self):
-        res = server.post("/posts", {"title": "가" * 101, "author": "a", "content": "c"})
-        self.assertEqual(res.status, 422)
-        self.assertIn("제목은 100자 이하로 입력하세요.", res.body)
-
-    def test_blank_update_keeps_old_value(self):
-        title = _unique("그대로")
-        post_id = _create(title)
-        res = server.post(f"/posts/{post_id}/edit", {"title": "", "author": "a", "content": "c"})
-        self.assertEqual(res.status, 422)
-        self.assertIn(title, server.get(f"/posts/{post_id}").body)
-
-
-class SearchTest(unittest.TestCase):
-    """보너스 1 — GET /posts?q=검색어 로 제목·내용을 LIKE 검색한다."""
-
-    def test_search_filters_by_title_or_content(self):
-        tag = uuid.uuid4().hex[:8]
-        hit_title = _create(f"검색-{tag}-제목")
-        hit_body = _create(_unique("본문 검색"), content=f"여기 {tag} 있음")
-        miss = _create(_unique("관계없음"))
-        res = server.get(f"/posts?q={tag}")
-        self.assertIn(f'href="/posts/{hit_title}"', res.body)
-        self.assertIn(f'href="/posts/{hit_body}"', res.body)
-        self.assertNotIn(f'href="/posts/{miss}"', res.body)
-        self.assertIn("검색 결과 2건", res.body)
-
-    def test_percent_sign_is_literal_not_wildcard(self):
-        tag = uuid.uuid4().hex[:8]
-        with_pct = _create(f"{tag} 100% 완료")
-        without = _create(f"{tag} 100 완료")
-        res = server.get("/posts?q=" + "100%25")  # %25 = 글자 %
-        self.assertIn(f'href="/posts/{with_pct}"', res.body)
-        self.assertNotIn(f'href="/posts/{without}"', res.body)
-
-
-class StorageTest(unittest.TestCase):
-    def test_rows_are_in_sqlite_file(self):
-        title = _unique("DB 확인")
-        post_id = _create(title, author="DB")
-        with closing(sqlite3.connect(server.db_path)) as conn:  # with 만으로는 안 닫힌다
-            row = conn.execute(
-                "SELECT title, author FROM posts WHERE id = ?", (post_id,)
-            ).fetchone()
-        self.assertEqual(row, (title, "DB"))
-
-    def test_html_in_input_is_escaped(self):
-        post_id = _create("<script>alert(1)</script>")
-        body = server.get(f"/posts/{post_id}").body
-        self.assertNotIn("<script>alert(1)</script>", body)
-        self.assertIn("&lt;script&gt;", body)
+        self.assertIn("<b>김코디</b>님 환영합니다", res.body)
 
 
 if __name__ == "__main__":

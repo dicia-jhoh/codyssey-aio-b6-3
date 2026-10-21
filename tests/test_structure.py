@@ -7,11 +7,14 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-ALLOWED_PACKAGES = {"fastapi", "uvicorn", "sqlalchemy", "jinja2", "python-multipart"}
+# 핵심 5개 + 인증용(과제 허용 목록: python-jose·passlib·bcrypt·itsdangerous·starlette 중 고른 것)
+ALLOWED_PACKAGES = {"fastapi", "uvicorn", "sqlalchemy", "jinja2", "python-multipart",
+                    "itsdangerous", "bcrypt"}
 # fastapi 가 스스로 끌고 오는 패키지(starlette·pydantic)는 새로 "추가"한 의존성이 아니다.
-ALLOWED_IMPORTS = {"fastapi", "starlette", "pydantic", "uvicorn", "sqlalchemy", "jinja2"}
+ALLOWED_IMPORTS = {"fastapi", "starlette", "pydantic", "uvicorn", "sqlalchemy", "jinja2",
+                   "itsdangerous", "bcrypt"}
 LOCAL = {"database", "models", "schemas", "repositories", "services", "routers", "templating",
-         "main", "tests"}
+         "main", "tests", "auth", "seed"}
 
 
 def _app_sources() -> list[Path]:
@@ -32,7 +35,7 @@ def _imports(path: Path) -> set[str]:
 
 class StructureTest(unittest.TestCase):
     def test_required_folders_exist(self):
-        for folder in ("routers", "services", "repositories", "models", "templates"):
+        for folder in ("auth", "routers", "services", "repositories", "models", "templates"):
             self.assertTrue((ROOT / folder).is_dir(), folder)
 
     def test_requirements_only_lists_allowed_packages(self):
@@ -60,6 +63,20 @@ class StructureTest(unittest.TestCase):
             text = path.read_text(encoding="utf-8")
             self.assertNotIn("TemplateResponse", text, path.name)
             self.assertNotIn("RedirectResponse", text, path.name)
+            self.assertNotIn("request.session", text, path.name)  # 세션은 auth/ 와 라우터 몫
+
+    def test_protected_routers_require_login(self):
+        # /app 아래 라우터는 전부 라우터 단위로 Depends(require_login) 를 건다
+        for name in ("dashboard", "books", "loans", "members", "posts"):
+            text = (ROOT / "routers" / f"{name}.py").read_text(encoding="utf-8")
+            self.assertRegex(text, r'prefix="/app[^"]*".*dependencies=\[Depends\(require_login\)\]',
+                             name)
+
+    def test_password_hash_never_plain(self):
+        # 비밀번호는 bcrypt 해시로만 저장한다 — 모델에 password 원문 칸이 없다
+        text = (ROOT / "models" / "member.py").read_text(encoding="utf-8")
+        self.assertIn("password_hash", text)
+        self.assertNotRegex(text, r"\bpassword: Mapped")
 
     def test_only_repositories_build_queries(self):
         for folder in ("routers", "services"):

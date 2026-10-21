@@ -1,8 +1,8 @@
 """테스트 도우미 — 진짜 uvicorn 서버를 띄우고 표준 라이브러리 urllib 로 요청한다.
 
-FastAPI 의 TestClient 는 httpx 가 있어야 돌아간다. 이 과제는 의존성을 다섯 개
-(fastapi·uvicorn·sqlalchemy·jinja2·python-multipart)로 묶었으므로, 테스트도 그 밖의
-패키지 없이 "브라우저가 하듯" 실제 HTTP 요청으로 확인한다.
+FastAPI 의 TestClient 는 httpx 가 있어야 돌아간다. 이 과제는 의존성을 허용 목록
+(핵심 5개 + itsdangerous·bcrypt)으로 묶었으므로, 테스트도 그 밖의 패키지 없이
+"브라우저가 하듯" 실제 HTTP 요청으로 확인한다. 로그인 쿠키는 http.cookiejar 가 들고 다닌다.
 """
 
 import os
@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from http.cookiejar import CookieJar
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -20,7 +21,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 # 8000 은 사람이 띄워 둔 서버와 부딪힐 수 있어 테스트는 다른 포트를 쓴다.
-DEFAULT_TEST_PORT = 8013
+DEFAULT_TEST_PORT = 8014
 
 
 @dataclass
@@ -51,7 +52,6 @@ class LiveServer:
         self.tmpdir = Path(tempfile.mkdtemp(prefix="board-test-"))
         self.db_path = self.tmpdir / "test.db"
         self.proc: subprocess.Popen | None = None
-        self.opener = urllib.request.build_opener(_NoRedirect)
 
     def start(self) -> None:
         # 어떤 이유로 실패하든 stop() 으로 정리한다 — setUpModule 이 실패하면
@@ -92,9 +92,26 @@ class LiveServer:
             self.proc.stdout.close()
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
+    def client(self) -> "Client":
+        """새 브라우저 하나 — 쿠키 상자가 따로라 로그인 상태가 테스트끼리 섞이지 않는다."""
+        return Client(self.base)
+
+
+class Client:
+    """쿠키를 기억하는 작은 브라우저. 303 은 따라가지 않고 응답 그대로 돌려준다."""
+
+    def __init__(self, base: str) -> None:
+        self.base = base
+        self.cookies = CookieJar()
+        self.opener = urllib.request.build_opener(
+            _NoRedirect, urllib.request.HTTPCookieProcessor(self.cookies)
+        )
+
     def request(self, method: str, path: str, data: dict | None = None) -> Response:
         body = urllib.parse.urlencode(data).encode() if data is not None else None
-        req = urllib.request.Request(self.base + path, data=body, method=method)
+        # 한글 검색어 등 ASCII 밖 글자는 브라우저처럼 %XX 로 바꿔 보낸다(이미 바뀐 % 는 그대로)
+        url = self.base + urllib.parse.quote(path, safe="/?&=%")
+        req = urllib.request.Request(url, data=body, method=method)
         try:
             with self.opener.open(req, timeout=10) as resp:
                 return Response(resp.status, dict(resp.headers), resp.read().decode())
@@ -107,3 +124,8 @@ class LiveServer:
 
     def post(self, path: str, data: dict | None = None) -> Response:
         return self.request("POST", path, data if data is not None else {})
+
+    def login(self, username: str = "demo", password: str = "demo1234") -> Response:
+        res = self.post("/login", {"username": username, "password": password})
+        assert res.status == 303, (res.status, res.body[:200])
+        return res
