@@ -1,53 +1,41 @@
-"""게시글 입력(PostIn)·출력(PostOut) 스키마.
-
-- PostIn  = 폼에서 들어온 값. 앞뒤 공백을 지우고 필수값·길이를 검사한다(보너스 2).
-- PostOut = 화면에 내보낼 값. ORM 객체를 그대로 템플릿에 넘기지 않고 이 상자로 옮겨 담는다
-  (과제 권장 사항) — 세션이 닫힌 뒤 지연 로딩이 터지거나 DB 내부 필드가 새는 일을 막는다.
-"""
+"""게시글 입력(PostIn)·출력(PostOut). B6-2 에서 작성자 칸이 "회원"으로 바뀌었다."""
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, field_validator
 
-from models.post import AUTHOR_MAX, TITLE_MAX
-
-# 필드별 안내 문구 — 조사(을/를, 은/는)가 이름마다 달라서 문장째 적는다.
-REQUIRED_MSG = {
-    "title": "제목을 입력하세요.",
-    "author": "작성자를 입력하세요.",
-    "content": "내용을 입력하세요.",
-}
-TOO_LONG_MSG = {
-    "title": f"제목은 {TITLE_MAX}자 이하로 입력하세요.",
-    "author": f"작성자는 {AUTHOR_MAX}자 이하로 입력하세요.",
-}
-_MAX_LEN = {"title": TITLE_MAX, "author": AUTHOR_MAX}
+from models.post import Post, TITLE_MAX
+from schemas.common import clean
 
 
 class PostIn(BaseModel):
     title: str
-    author: str
     content: str
 
-    @field_validator("title", "author", "content")
+    @field_validator("title")
     @classmethod
-    def _required_and_short(cls, value: str, info) -> str:
-        value = value.strip()
-        name = info.field_name
-        if not value:
-            raise ValueError(REQUIRED_MSG[name])
-        limit = _MAX_LEN.get(name)
-        if limit is not None and len(value) > limit:
-            raise ValueError(TOO_LONG_MSG[name])
-        return value
+    def _title(cls, v: str) -> str:
+        return clean(v, required_msg="제목을 입력하세요.", max_len=TITLE_MAX,
+                     too_long_msg=f"제목은 {TITLE_MAX}자 이하로 입력하세요.")
+
+    @field_validator("content")
+    @classmethod
+    def _content(cls, v: str) -> str:
+        return clean(v, required_msg="내용을 입력하세요.")
 
 
 class PostOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
     id: int
     title: str
-    author: str
     content: str
+    author_id: int
+    author_name: str
     created_at: datetime
     updated_at: datetime
+
+    @classmethod
+    def of(cls, post: Post) -> "PostOut":
+        # post.author 는 관계(N:1)로 DB 에서 같이 읽어 온 작성자 회원이다.
+        return cls(id=post.id, title=post.title, content=post.content,
+                   author_id=post.author_id, author_name=post.author.name,
+                   created_at=post.created_at, updated_at=post.updated_at)
