@@ -8,7 +8,8 @@ import os
 from collections.abc import Iterator
 from pathlib import Path
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -28,6 +29,15 @@ def connect_args_for(url: str) -> dict:
 
 
 engine = create_engine(DATABASE_URL, connect_args=connect_args_for(DATABASE_URL))
+
+
+@event.listens_for(Engine, "connect")
+def _sqlite_foreign_keys_on(dbapi_conn, _record) -> None:
+    """SQLite 는 외래키 검사가 기본으로 꺼져 있다 — 켜야 ondelete=RESTRICT/CASCADE 가 실제로 지켜진다."""
+    if type(dbapi_conn).__module__.startswith("sqlite3"):
+        cur = dbapi_conn.cursor()
+        cur.execute("PRAGMA foreign_keys=ON")
+        cur.close()
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 
